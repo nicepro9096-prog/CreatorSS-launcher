@@ -101,13 +101,17 @@ pub struct Start<'a> {
     pub size: Option<(u32, u32)>,
     pub fullscreen: bool,
     pub join: Option<&'a Join>,
+    /// An offline profile's name; `None`: a Microsoft account's session comes on standard input.
+    pub offline: Option<&'a str>,
 }
 
-/// The client's arguments for `start`: only options the build `offered`; the session always comes
-/// on standard input (refused when the build cannot take it).
+/// The client's arguments for `start`: only options the build `offered`; a Microsoft account's
+/// session comes on standard input (refused when the build cannot take it), an offline profile's
+/// name on `--name` (the launcher also sets `HORIZON_PLAYER_NAME` for builds that predate it).
 pub fn client_args(offered: &[String], start: &Start) -> AppResult<Vec<String>> {
     let has = |option: &str| offered.iter().any(|o| o == option);
-    if !has("--session-stdin") {
+    let offline = start.offline.map(str::trim).filter(|name| !name.is_empty());
+    if offline.is_none() && !has("--session-stdin") {
         return Err(AppError::new(
             ErrorCode::LaunchFailed,
             "this Horizon build takes no session on its input",
@@ -138,7 +142,10 @@ pub fn client_args(offered: &[String], start: &Start) -> AppResult<Vec<String>> 
         }
         _ => {}
     }
-    give("--session-stdin", None);
+    match offline {
+        Some(name) => give("--name", Some(name.to_string())),
+        None => give("--session-stdin", None),
+    }
     Ok(args)
 }
 
@@ -250,6 +257,7 @@ mod tests {
             size: Some((1280, 720)),
             fullscreen: true,
             join: Some(&join),
+            offline: None,
         };
         assert_eq!(
             client_args(&offered(REPLY).unwrap(), &start).unwrap(),
@@ -274,8 +282,18 @@ mod tests {
         assert_eq!(client_args(&old, &start).unwrap(), ["--resources", "res", "--session-stdin"]);
         let no_stdin = ["--resources".to_string(), "--session-file".to_string()];
         assert_eq!(client_args(&no_stdin, &start).unwrap_err().code, ErrorCode::LaunchFailed);
+        // An offline profile has no token: its name goes on `--name` when the build offers it (the
+        // launcher also sets HORIZON_PLAYER_NAME for builds that do not), and no session is needed.
+        let offline = Start { offline: Some("Steve"), ..start };
+        let mut with_name = offered(REPLY).unwrap();
+        with_name.push("--name".to_string());
+        let args = client_args(&with_name, &offline).unwrap();
+        assert!(args.windows(2).any(|w| w == ["--name", "Steve"]));
+        assert!(!args.iter().any(|a| a == "--session-stdin"));
+        let old_build = ["--resources".to_string()];
+        assert_eq!(client_args(&old_build, &offline).unwrap(), ["--resources", "res"]);
         let world = Join::World { folder: "Мій світ".into() };
-        let quiet = Start { size: None, fullscreen: false, join: Some(&world), ..start };
+        let quiet = Start { size: None, fullscreen: false, join: Some(&world), offline: None };
         let args = client_args(&offered(REPLY).unwrap(), &quiet).unwrap();
         assert!(args.windows(2).any(|w| w == ["--quickPlaySingleplayer", "Мій світ"]));
         assert!(!args.iter().any(|a| a == "--width" || a == "--fullscreen"));

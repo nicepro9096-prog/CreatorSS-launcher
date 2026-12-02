@@ -30,6 +30,9 @@ pub struct GameCommand {
     pub cwd: PathBuf,
     /// Extra variables (GPU offload); Java option variables are removed even if listed here.
     pub env: Vec<(String, String)>,
+    /// Inherited variables the game must not see (an offline start's session files). `env` applies
+    /// after them, so a variable can be removed and set to the profile's own value.
+    pub env_remove: Vec<String>,
     /// Output is appended here; `None` discards it.
     pub log: Option<PathBuf>,
     /// Written to the game's standard input, which is then closed (a session it must not get on
@@ -47,7 +50,15 @@ impl GameCommand {
     ) -> GameCommand {
         let mut argv = argv.into_iter();
         let program = PathBuf::from(argv.next().unwrap_or_default());
-        GameCommand { program, args: argv.collect(), cwd: cwd.to_path_buf(), env, log, stdin: None }
+        GameCommand {
+            program,
+            args: argv.collect(),
+            cwd: cwd.to_path_buf(),
+            env,
+            env_remove: Vec::new(),
+            log,
+            stdin: None,
+        }
     }
 }
 
@@ -83,19 +94,30 @@ impl GameProcess for SystemProcess {
     }
 }
 
-impl Spawner for SystemSpawner {
-    fn spawn(&self, c: &GameCommand) -> io::Result<Box<dyn GameProcess>> {
-        let mut command = Command::new(&c.program);
-        command.args(&c.args).current_dir(&c.cwd);
-        command.stdin(if c.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+impl SystemSpawner {
+    /// The child's environment: the AppImage's runtime taken out, then the command's removals, its
+    /// own variables (which win over a removal), and the JVM's global options gone.
+    fn environment(command: &mut Command, c: &GameCommand) {
         // The game opens folders and links itself (xdg-open): not with the AppImage's environment.
-        crate::platform::child_env::clean(&mut command);
+        crate::platform::child_env::clean(command);
+        for key in &c.env_remove {
+            command.env_remove(key);
+        }
         for (key, value) in &c.env {
             command.env(key, value);
         }
         for key in JAVA_OPTION_VARIABLES {
             command.env_remove(key);
         }
+    }
+}
+
+impl Spawner for SystemSpawner {
+    fn spawn(&self, c: &GameCommand) -> io::Result<Box<dyn GameProcess>> {
+        let mut command = Command::new(&c.program);
+        command.args(&c.args).current_dir(&c.cwd);
+        command.stdin(if c.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+        Self::environment(&mut command, c);
         match &c.log {
             Some(path) => {
                 let out = OpenOptions::new().create(true).append(true).open(path)?;
@@ -245,6 +267,28 @@ pub(crate) mod fake {
 #[cfg(test)]
 mod launch_log_tests {
     use super::*;
+
+    #[test]
+    fn the_environment_removes_inherited_variables_and_then_sets_its_own() {
+        let command = GameCommand {
+            env_remove: vec!["HORIZON_SESSION_FILE".into(), "HORIZON_PLAYER_NAME".into()],
+            env: vec![("HORIZON_PLAYER_NAME".into(), "Steve".into())],
+            ..GameCommand::default()
+        };
+        let mut process = Command::new("game");
+        SystemSpawner::environment(&mut process, &command);
+        let envs: Vec<(String, Option<String>)> = process
+            .get_envs()
+            .map(|(key, value)| {
+                (key.to_string_lossy().into_owned(), value.map(|v| v.to_string_lossy().into_owned()))
+            })
+            .collect();
+        assert!(envs.contains(&("HORIZON_SESSION_FILE".into(), None)), "{envs:?}");
+        assert!(
+            envs.contains(&("HORIZON_PLAYER_NAME".into(), Some("Steve".into()))),
+            "the command's own value wins over the removal: {envs:?}"
+        );
+    }
 
     #[test]
     fn the_launch_log_is_in_the_service_folder() {

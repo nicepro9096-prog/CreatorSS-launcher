@@ -5,7 +5,7 @@
     "horizon_kind_desc": "Експериментально: Minecraft, переписаний на Rust",
     "horizon_dialog_subtitle": "Експериментальна збірка",
     "horizon_dialog_about": "Horizon — це Minecraft 26.3, переписаний на Rust окремою командою. Моди й шейдери Java в ньому не працюють; його власні моди, шейдери, ресурспаки й світи — так. Перший запуск завантажить гру й підготує її з вашого Minecraft, це може тривати кілька хвилин.",
-    "horizon_dialog_account": "Грати можна лише з акаунтом Microsoft, у якого є Minecraft: Java Edition.",
+    "horizon_dialog_account": "Для гри онлайн потрібен акаунт Microsoft, у якого є Minecraft: Java Edition. Зборка з offline = true запускається також з офлайн-профілем.",
     "horizon_site": "Сайт Horizon",
     "horizon_source": "Код на GitHub",
     "horizon_default_name": "Horizon 26.3",
