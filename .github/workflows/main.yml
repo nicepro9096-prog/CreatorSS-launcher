@@ -1,0 +1,23 @@
+name: CreatorSSLauncher
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Windows Release
+        run: cargo build --release
+
+      - name: Upload Launcher EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: My-Custom-Launcher-Windows
+          path: target/release/*.exe
