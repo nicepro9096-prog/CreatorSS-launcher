@@ -15,6 +15,8 @@ fn main() {
         "java_tool_options": std::env::var("JAVA_TOOL_OPTIONS").ok(),
         "jdk_java_options": std::env::var("JDK_JAVA_OPTIONS").ok(),
         "dri_prime": std::env::var("DRI_PRIME").ok(),
+        "horizon_player_name": std::env::var("HORIZON_PLAYER_NAME").ok(),
+        "horizon_session_file": std::env::var("HORIZON_SESSION_FILE").ok(),
     });
     let _ = std::fs::write("fake-game.json", record.to_string());
     let _log = args.iter().any(|a| a == "-Dfake.log").then(|| {

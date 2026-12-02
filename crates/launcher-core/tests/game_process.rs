@@ -92,6 +92,26 @@ fn a_second_copy_keeps_the_running_game_s_launch_log() {
     assert!(!fs::read_to_string(&log).unwrap().contains("first game output"), "no game runs: a new log");
 }
 
+/// An offline start names its player and must not inherit a session another launcher left in the
+/// environment; `env` still applies after the removals.
+#[test]
+fn variables_an_offline_game_must_not_inherit_are_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let argv = vec![fake_game().to_string_lossy().into_owned()];
+    let command = GameCommand {
+        env_remove: vec!["HORIZON_PLAYER_NAME".into(), "HORIZON_SESSION_FILE".into()],
+        env: vec![("HORIZON_PLAYER_NAME".into(), "Steve".into())],
+        ..GameCommand::new(argv, dir.path(), Vec::new(), None)
+    };
+    let mut process = SystemSpawner.spawn(&command).unwrap();
+    assert_eq!(wait(&mut process), Some(0));
+    let record: Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("fake-game.json")).unwrap()).unwrap();
+    // `env` applies after the removal: the offline player's own name, never the inherited one.
+    assert_eq!(record["horizon_player_name"], json!("Steve"), "env wins over the removal");
+    assert_eq!(record["horizon_session_file"], Value::Null);
+}
+
 #[test]
 fn a_game_can_be_stopped() {
     let dir = tempfile::tempdir().unwrap();

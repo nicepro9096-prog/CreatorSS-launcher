@@ -1,8 +1,9 @@
-//! A Horizon build's start: only for a Microsoft account that owns Java Edition (Horizon's rule:
-//! it reads the player's own Minecraft files and never downloads Mojang's). First Horizon's build
-//! and what its programs take, then the player's Minecraft 26.3 and its server jar, then the
-//! resources prepared from them; then `horizon-client` with the options its build offers and the
-//! session on its input.
+//! A Horizon build's start: a Microsoft account that owns Java Edition (Horizon's rule: it reads
+//! the player's own Minecraft files and never downloads Mojang's), or, in a build made with
+//! `offline = true`, an offline profile by its name. First Horizon's build and what its programs
+//! take, then the player's Minecraft 26.3 and its server jar, then the resources prepared from
+//! them; then `horizon-client` with the options its build offers and the session on its input
+//! (its name as an argument for an offline profile).
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
@@ -18,6 +19,7 @@ use launcher_core::launch::process::{GameCommand, prepare_launch_log};
 use launcher_core::minecraft::InstallProgress;
 use launcher_core::net::downloader::{DownloadTask, ExpectedHash};
 use launcher_core::settings::GAME_FULLSCREEN_KEY;
+use launcher_shared::branding::OFFLINE_MODE;
 use launcher_shared::{AccountKind, AppError, AppResult, ErrorCode, Text};
 use serde_json::Value;
 
@@ -55,7 +57,14 @@ impl GameEngine for HorizonEngine {
                 .get()
                 .and_then(Weak::upgrade)
                 .ok_or_else(|| AppError::internal("Horizon is not attached"))?;
-            if ctx.identity.kind != AccountKind::Microsoft {
+            // An offline profile plays only when this launcher was built for it (`offline = true` in its
+            // build profile): Horizon itself still asks for the owner of a Microsoft account.
+            let allowed = match ctx.identity.kind {
+                AccountKind::Microsoft => true,
+                AccountKind::Offline => OFFLINE_MODE,
+                _ => false,
+            };
+            if !allowed {
                 return Err(AppError::new(
                     ErrorCode::MicrosoftRequired,
                     "Horizon plays with a Microsoft account only",
@@ -83,6 +92,22 @@ impl GameEngine for HorizonEngine {
             }
         })
     }
+}
+
+/// What the game inherits for an offline profile: its name, and none of the session variables a
+/// launcher (or another account) may leave in the environment; a Microsoft account's start leaves
+/// the environment as it is.
+fn start_env(offline: Option<&str>) -> (Vec<(String, String)>, Vec<String>) {
+    let Some(name) = offline else {
+        return (Vec::new(), Vec::new());
+    };
+    (
+        vec![("HORIZON_PLAYER_NAME".to_string(), name.to_string())],
+        ["HORIZON_SESSION_FILE", "HORIZON_ACCOUNT_SESSIONS", "HORIZON_LAUNCHER_EXE"]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+    )
 }
 
 /// Everything the build's game needs, then its command, in the order of Horizon's guide for other
@@ -118,6 +143,11 @@ async fn ready(core: &CoreApp, ctx: &EngineContext<'_>, op: &OperationHandle) ->
         )?;
         prepare(horizon.prepare.clone(), args, op.progress_reporter()).await?;
     }
+    let id = ctx.identity;
+    // An offline profile carries no token: the game plays under its name (and the UUID Horizon
+    // derives from it) instead of a Microsoft session.
+    let offline = (id.kind == AccountKind::Offline).then_some(id.username.as_str());
+    let (env, env_remove) = start_env(offline);
     let start = Start {
         resources: &resources,
         game_dir: ctx.game_dir,
@@ -130,15 +160,20 @@ async fn ready(core: &CoreApp, ctx: &EngineContext<'_>, op: &OperationHandle) ->
             .and_then(Value::as_bool)
             .unwrap_or_else(|| core.config.get_bool(GAME_FULLSCREEN_KEY, false)),
         join: ctx.join,
+        offline,
     };
-    let id = ctx.identity;
     Ok(GameCommand {
         program: horizon.client.clone(),
         args: args::client_args(&offered, &start)?,
         cwd: ctx.game_dir.to_path_buf(),
-        env: Vec::new(),
+        // The game reads a session from its environment as well as its options: an offline
+        // player must never inherit one, while the name reaches builds that predate `--name`.
+        env,
+        env_remove,
         log: prepare_launch_log(ctx.game_dir, crate::ENGINE, MINECRAFT).ok(),
-        stdin: Some(args::session(&id.username, &id.uuid, &id.access_token, id.xuid.as_deref())),
+        stdin: offline
+            .is_none()
+            .then(|| args::session(&id.username, &id.uuid, &id.access_token, id.xuid.as_deref())),
     })
 }
 
@@ -284,4 +319,25 @@ async fn launch_api(program: &Path) -> AppResult<Vec<String>> {
     })
     .await?;
     args::offered(&reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_offline_start_carries_its_name_and_no_session() {
+        let (env, removed) = start_env(Some("Steve"));
+        assert_eq!(env, [("HORIZON_PLAYER_NAME".to_string(), "Steve".to_string())]);
+        assert_eq!(
+            removed,
+            [
+                "HORIZON_SESSION_FILE".to_string(),
+                "HORIZON_ACCOUNT_SESSIONS".to_string(),
+                "HORIZON_LAUNCHER_EXE".to_string()
+            ]
+        );
+        // A Microsoft account's start leaves the environment alone.
+        assert_eq!(start_env(None), (Vec::new(), Vec::new()));
+    }
 }

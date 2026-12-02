@@ -25,6 +25,9 @@ struct ProfileFile {
 struct ProfileSection {
     name: String,
     modules: Vec<String>,
+    /// Offline profiles may play builds that otherwise need a Microsoft account (Horizon's).
+    #[serde(default)]
+    offline: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,6 +192,10 @@ pub fn parse_profile(text: &str) -> Result<BuildSpec> {
     if !b.update_api.is_empty() {
         env.push(("LAUNCHER_UPDATE_API".to_string(), b.update_api.clone()));
     }
+    env.push((
+        "LAUNCHER_OFFLINE".to_string(),
+        if file.profile.offline { "1" } else { "0" }.to_string(),
+    ));
     for (module, table) in &file.modules {
         for (key, value) in table {
             let value = match value {
@@ -292,6 +299,20 @@ mod tests {
     #[test]
     fn standard_profile_does_not_override_the_update_api() {
         assert!(!parse_profile(STANDARD).unwrap().env.iter().any(|(k, _)| k == "LAUNCHER_UPDATE_API"));
+    }
+
+    #[test]
+    fn a_profile_may_allow_offline_profiles() {
+        let env = |text: &str| {
+            let spec = parse_profile(text).unwrap();
+            spec.env.iter().find(|(k, _)| k == "LAUNCHER_OFFLINE").map(|(_, v)| v.clone())
+        };
+        // Off unless the profile asks for it; standard and full do.
+        assert_eq!(env(CORE).as_deref(), Some("0"));
+        assert_eq!(env(STANDARD).as_deref(), Some("1"));
+        assert_eq!(env(FULL).as_deref(), Some("1"));
+        let without = STANDARD.replace("offline = true\n", "");
+        assert_eq!(env(&without).as_deref(), Some("0"));
     }
 
     #[test]

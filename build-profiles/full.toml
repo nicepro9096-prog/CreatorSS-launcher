@@ -1,6 +1,8 @@
 [profile]
 name = "full"
 modules = ["tensa", "modrinth", "curseforge", "backups", "sync", "skins", "reports", "horizon"]
+# Offline profiles may play Horizon builds too, not only a Microsoft account that owns the game.
+offline = true
 
 [branding]
 app_name = "GileaLauncher"
