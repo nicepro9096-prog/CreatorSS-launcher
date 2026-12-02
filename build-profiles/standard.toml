@@ -3,7 +3,7 @@ name = "standard"
 modules = ["modrinth", "curseforge", "backups", "sync", "skins", "reports", "horizon"]
 
 [branding]
-app_name = "GileaLauncher"
+app_name = "CreatorSSLauncher"
 identifier = "com.gilealauncher"
 edition = "standard"
 support_url = "https://discord.com/invite/mftAjQA4Pp"
