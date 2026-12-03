@@ -40,8 +40,8 @@ pub const MS_CLIENT_ID: &str =
 /// `offline = true` in the build profile: offline profiles may play builds that otherwise need a
 /// Microsoft account (Horizon's).
 pub const OFFLINE_MODE: bool = match option_env!("LAUNCHER_OFFLINE") {
-    Some("1") => true,
-    _ => false,
+    Some(value) => matches!(value.as_bytes(), b"1"),
+    None => false,
 };
 /// `LAUNCHER_VERSION` lets `cargo xtask mock-releases publish` build other versions without editing Cargo.toml.
 pub const VERSION: &str = or(option_env!("LAUNCHER_VERSION"), env!("CARGO_PKG_VERSION"));
