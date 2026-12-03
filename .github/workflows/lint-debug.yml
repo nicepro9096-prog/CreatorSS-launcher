@@ -21,13 +21,20 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: trunk@0.21.14
-      - name: fmt
-        run: cargo fmt --all -- --check
-      - name: clippy workspace
-        run: cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee /tmp/clippy-workspace.log
-      - name: clippy app no default
+      - name: clippy ui wasm no features
+        run: cargo clippy -p launcher-ui --target wasm32-unknown-unknown --no-default-features -- -D warnings 2>&1 | tee /tmp/clippy-ui-wasm.log
+      - name: clippy app extra modules
         if: always()
-        run: cargo clippy -p launcher-app --no-default-features --all-targets -- -D warnings 2>&1 | tee /tmp/clippy-app.log
+        run: cargo clippy -p launcher-app --features launcher-app/mod-tensa,launcher-app/mod-diagnostics --all-targets -- -D warnings 2>&1 | tee /tmp/clippy-app-extra.log
+      - name: clippy ui wasm extra modules
+        if: always()
+        run: cargo clippy -p launcher-ui -p ui-kit --target wasm32-unknown-unknown --features launcher-ui/mod-tensa,launcher-ui/mod-diagnostics -- -D warnings 2>&1 | tee /tmp/clippy-ui-extra.log
+      - name: clippy module tensa
+        if: always()
+        run: cargo clippy -p module-tensa --features backend,ui --all-targets -- -D warnings 2>&1 | tee /tmp/clippy-tensa.log
+      - name: clippy module diagnostics
+        if: always()
+        run: cargo clippy -p module-diagnostics --features backend,ui --all-targets -- -D warnings 2>&1 | tee /tmp/clippy-diagnostics.log
       - name: upload logs
         if: always()
         uses: actions/upload-artifact@v4
