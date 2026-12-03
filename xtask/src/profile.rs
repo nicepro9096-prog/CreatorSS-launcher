@@ -192,10 +192,7 @@ pub fn parse_profile(text: &str) -> Result<BuildSpec> {
     if !b.update_api.is_empty() {
         env.push(("LAUNCHER_UPDATE_API".to_string(), b.update_api.clone()));
     }
-    env.push((
-        "LAUNCHER_OFFLINE".to_string(),
-        if file.profile.offline { "1" } else { "0" }.to_string(),
-    ));
+    env.push(("LAUNCHER_OFFLINE".to_string(), if file.profile.offline { "1" } else { "0" }.to_string()));
     for (module, table) in &file.modules {
         for (key, value) in table {
             let value = match value {
